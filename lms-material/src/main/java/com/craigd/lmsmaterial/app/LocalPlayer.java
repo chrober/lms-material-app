@@ -26,6 +26,8 @@ public class LocalPlayer {
     public static final String SQUEEZELITE_PKG = "org.lyrion.squeezelite";
     public static final String SQUEEZELITE_CHROBER_PKG = "org.lyrion.squeezelite.chrober";
     private static final String SQUEEZELITE_SERVICE_CLASS = "org.lyrion.squeezelite.PlayerService";
+    // Tells Squeezelite that it is started because Android Auto connected (other players ignore it)
+    private static final String CAR_CONNECTING_EXTRA = "carConnecting";
     private final SharedPreferences sharedPreferences;
     private final Context context;
     private JsonRpc rpc = null;
@@ -61,27 +63,31 @@ public class LocalPlayer {
         }
     }
 
+    // Returns true if a player app is configured and was asked to start.
+    public boolean start() {
+        return start(false);
+    }
+
+    // carConnecting: started because Android Auto connected, so the player can ignore the car's pause key
+    // that may follow before it sees the connection itself.
     @SuppressLint("SdCardPath")
-    public void start() {
+    public boolean start(boolean carConnecting) {
         String playerApp = sharedPreferences.getString(SettingsActivity.PLAYER_APP_PREF_KEY, null);
         Utils.debug("Start player: " + playerApp);
+        boolean started = false;
         if (SB_PLAYER.equals(playerApp)) {
-            if (sendSbPlayerIntent(true)) {
-                state = State.STARTED;
-            }
+            started = sendSbPlayerIntent(true);
         } else if (SQUEEZE_PLAYER.equals(playerApp)) {
-            if (controlSqueezePlayer(true)) {
-                state = State.STARTED;
-            }
+            started = controlSqueezePlayer(true);
         } else if (SQUEEZELITE.equals(playerApp)) {
-            if (controlSqueezelite(true, SQUEEZELITE_PKG, "Squeezelite")) {
-                state = State.STARTED;
-            }
+            started = controlSqueezelite(true, carConnecting, SQUEEZELITE_PKG, "Squeezelite");
         } else if (SQUEEZELITE_CHROBER.equals(playerApp)) {
-            if (controlSqueezelite(true, SQUEEZELITE_CHROBER_PKG, "Squeezelite (chrober)")) {
-                state = State.STARTED;
-            }
+            started = controlSqueezelite(true, carConnecting, SQUEEZELITE_CHROBER_PKG, "Squeezelite (chrober)");
         }
+        if (started) {
+            state = State.STARTED;
+        }
+        return started;
     }
 
     public void stopPlayer(String playerId) {
@@ -106,11 +112,11 @@ public class LocalPlayer {
                 state = State.STOPPED;
             }
         } else if (SQUEEZELITE.equals(playerApp)) {
-            if (controlSqueezelite(false, SQUEEZELITE_PKG, "Squeezelite")) {
+            if (controlSqueezelite(false, false, SQUEEZELITE_PKG, "Squeezelite")) {
                 state = State.STOPPED;
             }
         } else if (SQUEEZELITE_CHROBER.equals(playerApp)) {
-            if (controlSqueezelite(false, SQUEEZELITE_CHROBER_PKG, "Squeezelite (chrober)")) {
+            if (controlSqueezelite(false, false, SQUEEZELITE_CHROBER_PKG, "Squeezelite (chrober)")) {
                 state = State.STOPPED;
             }
         }
@@ -168,7 +174,7 @@ public class LocalPlayer {
         }
     }
 
-    private boolean controlSqueezelite(boolean start, String pkg, String name) {
+    private boolean controlSqueezelite(boolean start, boolean carConnecting, String pkg, String name) {
         if (!Utils.isInstalled(context, pkg, name)) {
             return false;
         }
@@ -176,6 +182,9 @@ public class LocalPlayer {
             Intent intent = new Intent();
             if (start) {
                 intent.setClassName(pkg, SQUEEZELITE_SERVICE_CLASS);
+                if (carConnecting) {
+                    intent.putExtra(CAR_CONNECTING_EXTRA, true);
+                }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     context.startForegroundService(intent);
                 } else {
